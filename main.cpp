@@ -9,6 +9,19 @@ using namespace std;
 
 const vector<string> NODE_NAMES = {"a", "b", "c", "d", "e", "f"};
 
+void export_adj_matrix_named(const vector<vector<int>>& adj, const string& filename) {
+    ofstream fout(filename);
+    int n = adj.size();
+    for (int i = 0; i < n; ++i)
+        for (int j = i + 1; j < n; ++j) // Only check upper triangle to avoid duplicates
+            if (adj[i][j] > 0) {
+                string ni = (i < (int)NODE_NAMES.size() ? NODE_NAMES[i] : to_string(i));
+                string nj = (j < (int)NODE_NAMES.size() ? NODE_NAMES[j] : to_string(j));
+                fout << ni << "," << nj << "," << adj[i][j] << "\n";
+            }
+    fout.close();
+}
+
 void export_tree_edges(const vector<vector<int>>& tree, const string& filename) {
     ofstream fout(filename);
     int n = tree.size();
@@ -29,7 +42,8 @@ void export_tree_edges_named(const vector<vector<int>>& tree, const string& file
                 string nj = (j < (int)NODE_NAMES.size() ? NODE_NAMES[j] : to_string(j));
                 fout << ni << "," << nj << "," << tree[i][j] << "\n";
             }
-    fout.close();
+    
+            fout.close();
 }
 
 void export_set(const set<int>& S, int iteration) {
@@ -40,7 +54,8 @@ void export_set(const set<int>& S, int iteration) {
         fout << name << "\n";
     }
     fout.close();
-    // Also write a single-line human-readable representation like {a,b,c}
+
+    // Human-readable set
     string member_file = "gh_tree_iteration_" + to_string(iteration) + "_set_members.txt";
     ofstream mf(member_file);
     mf << "{";
@@ -57,14 +72,12 @@ void export_set(const set<int>& S, int iteration) {
 
 void export_sets(const set<int>& S, const set<int>& all_nodes, int iteration) {
     ofstream fout("gh_sets_iteration_" + to_string(iteration) + ".csv");
-    // Write per-line: name,S/T
     for (int i : all_nodes) {
         string name = (i < (int)NODE_NAMES.size() ? NODE_NAMES[i] : to_string(i));
         fout << name << "," << (S.count(i) ? "S" : "T") << "\n";
     }
     fout.close();
 
-    // Also write a human readable pair of lines showing S-side and T-side sets
     ofstream hf("gh_sets_iteration_" + to_string(iteration) + "_human.txt");
     vector<string> s_members, t_members;
     for (int i : all_nodes) {
@@ -86,6 +99,7 @@ void export_sets(const set<int>& S, const set<int>& all_nodes, int iteration) {
     hf << "}\n";
     hf.close();
 }
+
 
 bool bfs(const vector<vector<int>>& cap, int s, int t, vector<int>& parent) {
     int n = cap.size();
@@ -110,30 +124,30 @@ bool bfs(const vector<vector<int>>& cap, int s, int t, vector<int>& parent) {
 
 pair<int, set<int>> edmonds_karp(vector<vector<int>> capacity, int s, int t) {
     int n = capacity.size();
-    vector<vector<int>> cap = capacity;
     vector<int> parent(n, -1);
     int max_flow = 0;
 
-    while (bfs(cap, s, t, parent)) {
+    while (bfs(capacity, s, t, parent)) {
+        // Find bottleneck
         int path_flow = INT_MAX;
         int v = t;
         while (v != s) {
             int u = parent[v];
-            path_flow = min(path_flow, cap[u][v]);
+            path_flow = min(path_flow, capacity[u][v]);
             v = u;
         }
 
         v = t;
         while (v != s) {
             int u = parent[v];
-            cap[u][v] -= path_flow;
-            cap[v][u] += path_flow;
+            capacity[u][v] -= path_flow;
+            capacity[v][u] += path_flow;
             v = u;
         }
+
         max_flow += path_flow;
     }
 
-    // Compute reachable set (S-side)
     set<int> reachable;
     vector<bool> visited(n, false);
     stack<int> st;
@@ -143,7 +157,7 @@ pair<int, set<int>> edmonds_karp(vector<vector<int>> capacity, int s, int t) {
         int u = st.top(); st.pop();
         reachable.insert(u);
         for (int v = 0; v < n; ++v) {
-            if (!visited[v] && cap[u][v] > 0) {
+            if (!visited[v] && capacity[u][v] > 0) {
                 visited[v] = true;
                 st.push(v);
             }
@@ -152,7 +166,6 @@ pair<int, set<int>> edmonds_karp(vector<vector<int>> capacity, int s, int t) {
 
     return {max_flow, reachable};
 }
-
 vector<vector<int>> gomory_hu_tree(const vector<vector<int>>& adj) {
     int n = adj.size();
     vector<int> parent(n, 0);
@@ -160,41 +173,32 @@ vector<vector<int>> gomory_hu_tree(const vector<vector<int>>& adj) {
 
     for (int s = 1; s < n; ++s) {
         int t = parent[s];
+
         auto [cut_value, S] = edmonds_karp(adj, s, t);
 
         tree[s][t] = tree[t][s] = cut_value;
 
-        for (int i = s + 1; i < n; ++i) {
-            if (parent[i] == t && S.count(i)) parent[i] = s;
-        }
-
-        if (S.count(t)) {
-            int old_parent = parent[s];
-            parent[s] = t;
-            parent[t] = old_parent;
-        }
-
         set<int> all_nodes;
-    for (int i = 0; i < n; ++i) all_nodes.insert(i);
+        for (int i = 0; i < n; ++i) all_nodes.insert(i);
 
-    // Export current sets
-    export_sets(S, all_nodes, s);
-
-    // Export current tree (both indexed and named versions)
-    export_tree_edges(tree, "gh_tree_iteration_" + to_string(s) + ".csv");
-    export_tree_edges_named(tree, "gh_tree_iteration_" + to_string(s) + "_named.csv");
-
-        // Export the S-side set for plotting
+        export_tree_edges(tree, "gh_tree_iteration_" + to_string(s) + ".csv");
+        export_tree_edges_named(tree, "gh_tree_iteration_" + to_string(s) + "_named.csv");
         export_set(S, s);
+        export_sets(S, all_nodes, s);
 
-        
+
+        for (int i = 0; i < n; ++i) {
+            if (i != s && parent[i] == t && S.count(i))
+                parent[i] = s;
+        }
+        if (S.count(parent[s]))
+            parent[s] = t;
+    }
+
     return tree;
 }
 
-
-
 int main() {
-
     vector<vector<int>> adj = {
         {0, 10, 0, 0, 0, 8},   // a
         {10, 0, 4, 0, 2, 3},   // b
@@ -204,12 +208,12 @@ int main() {
         {8, 3, 4, 2, 3, 0}     // f
     };
 
+    export_adj_matrix_named(adj, "gh_tree_iteration_0_named.csv");
+   
     vector<vector<int>> tree = gomory_hu_tree(adj);
 
-
-    string filename = "gh_tree_iteration_" + to_string(0) + ".csv";
-    export_tree_edges(adj, filename);
-    export_tree_edges_named(adj, "gh_tree_iteration_0_named.csv");
+    export_tree_edges(tree, "gh_tree_final.csv");
+    export_tree_edges_named(tree, "gh_tree_final_named.csv");
 
     return 0;
 }
